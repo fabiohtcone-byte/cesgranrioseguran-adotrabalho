@@ -6602,6 +6602,8 @@
     let simSearchQuery = '';
     let simRevealAllAnswers = false;
     let simPeekMap = {};
+    const SIM_PER_PAGE = 2;
+    let simCurrentPage = 1;
     const SIM_ELIM_KEY = 'cesgranrio_transpetro_simulados_eliminated_v1';
     let userSimEliminated = {};
     try {
@@ -6689,23 +6691,34 @@
 
     function setSimFilterSimulado(val) {
       simFilterSimulado = val;
+      simCurrentPage = 1;
       renderCesgranrioView();
     }
 
     function setSimFilterStatus(val) {
       simFilterStatus = val;
+      simCurrentPage = 1;
       renderCesgranrioView();
     }
 
     function setSimFilterTag(val) {
       simFilterTag = val;
+      simCurrentPage = 1;
       renderCesgranrioView();
     }
 
     function onSimSearchInput(val) {
       simSearchQuery = val;
+      simCurrentPage = 1;
       renderCesgranrioQuestionsList();
       renderCesgranrioStatsBar();
+    }
+
+    function goToSimPage(pageNum) {
+      const filtered = getFilteredCesgranrioQuestions();
+      const totalPages = Math.max(1, Math.ceil(filtered.length / SIM_PER_PAGE));
+      simCurrentPage = Math.max(1, Math.min(pageNum, totalPages));
+      renderCesgranrioQuestionsList();
     }
 
     function toggleSimRevealAll() {
@@ -6994,6 +7007,74 @@
       `;
     }
 
+    function renderSimPaginationBar(totalItems, totalPages, startIdx, endIdx, filtered) {
+      const pageOptions = [];
+      for (let p = 1; p <= totalPages; p++) {
+        const i1 = (p - 1) * SIM_PER_PAGE;
+        const i2 = Math.min(totalItems - 1, i1 + SIM_PER_PAGE - 1);
+        const q1 = filtered[i1];
+        const q2 = filtered[i2];
+        const label = q1 && q2 && q1.id !== q2.id
+          ? `Página ${p} de ${totalPages} (${q1.id} e ${q2.id})`
+          : `Página ${p} de ${totalPages} (${q1 ? q1.id : ''})`;
+        pageOptions.push(`<option value="${p}" ${p === simCurrentPage ? 'selected' : ''}>${label}</option>`);
+      }
+
+      const prevDisabled = simCurrentPage <= 1;
+      const nextDisabled = simCurrentPage >= totalPages;
+
+      return `
+        <div class="bg-[var(--card)] border border-[var(--border)] rounded-xl px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-sm text-xs">
+          <div class="font-mono text-[var(--muted-foreground)]">
+            Exibindo <strong class="text-[var(--foreground)]">02 questões por página</strong> •
+            Questões <strong class="text-[var(--primary)]">${startIdx + 1} a ${endIdx}</strong> de <strong>${totalItems}</strong>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onclick="goToSimPage(1)"
+              ${prevDisabled ? 'disabled' : ''}
+              class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold transition ${prevDisabled ? 'opacity-40 cursor-not-allowed' : 'hover:border-[var(--primary)]'}"
+              title="Primeira página"
+            >
+              ⏮️ Primeira
+            </button>
+            <button
+              type="button"
+              onclick="goToSimPage(${simCurrentPage - 1})"
+              ${prevDisabled ? 'disabled' : ''}
+              class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold transition ${prevDisabled ? 'opacity-40 cursor-not-allowed' : 'hover:border-[var(--primary)]'}"
+            >
+              ⬅️ Anterior
+            </button>
+            <select
+              onchange="goToSimPage(parseInt(this.value, 10))"
+              class="px-2.5 py-1.5 rounded-lg bg-[var(--background)] border border-[var(--primary)] font-mono font-semibold text-xs focus:outline-none"
+            >
+              ${pageOptions.join('')}
+            </select>
+            <button
+              type="button"
+              onclick="goToSimPage(${simCurrentPage + 1})"
+              ${nextDisabled ? 'disabled' : ''}
+              class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold transition ${nextDisabled ? 'opacity-40 cursor-not-allowed' : 'hover:border-[var(--primary)]'}"
+            >
+              Próxima ➡️
+            </button>
+            <button
+              type="button"
+              onclick="goToSimPage(${totalPages})"
+              ${nextDisabled ? 'disabled' : ''}
+              class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold transition ${nextDisabled ? 'opacity-40 cursor-not-allowed' : 'hover:border-[var(--primary)]'}"
+              title="Última página"
+            >
+              Última ⏭️
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
     function renderCesgranrioQuestionsList() {
       const listContainer = document.getElementById('cesgranrio-questions-list');
       if (!listContainer) return;
@@ -7007,7 +7088,23 @@
         `;
         return;
       }
-      listContainer.innerHTML = filtered.map(q => renderSingleCesgranrioCard(q)).join('');
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / SIM_PER_PAGE));
+      if (simCurrentPage > totalPages) simCurrentPage = totalPages;
+      if (simCurrentPage < 1) simCurrentPage = 1;
+
+      const startIdx = (simCurrentPage - 1) * SIM_PER_PAGE;
+      const endIdx = Math.min(filtered.length, startIdx + SIM_PER_PAGE);
+      const pageQuestions = filtered.slice(startIdx, endIdx);
+      const navHtml = renderSimPaginationBar(filtered.length, totalPages, startIdx, endIdx, filtered);
+
+      listContainer.innerHTML = `
+        ${navHtml}
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
+          ${pageQuestions.map(q => renderSingleCesgranrioCard(q)).join('')}
+        </div>
+        ${navHtml}
+      `;
     }
 
     function renderCesgranrioView() {
