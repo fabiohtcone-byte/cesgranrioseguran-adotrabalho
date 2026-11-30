@@ -6602,6 +6602,34 @@
     let simSearchQuery = '';
     let simRevealAllAnswers = false;
     let simPeekMap = {};
+    const SIM_ELIM_KEY = 'cesgranrio_transpetro_simulados_eliminated_v1';
+    let userSimEliminated = {};
+    try {
+      userSimEliminated = JSON.parse(localStorage.getItem(SIM_ELIM_KEY) || '{}');
+    } catch (e) {
+      userSimEliminated = {};
+    }
+
+    function saveSimEliminated() {
+      try {
+        localStorage.setItem(SIM_ELIM_KEY, JSON.stringify(userSimEliminated));
+      } catch (e) {}
+    }
+
+    function toggleEliminateSimOption(qId, letter) {
+      if (!userSimEliminated[qId]) userSimEliminated[qId] = {};
+      if (userSimEliminated[qId][letter]) {
+        delete userSimEliminated[qId][letter];
+      } else {
+        userSimEliminated[qId][letter] = true;
+      }
+      saveSimEliminated();
+      const cardEl = document.getElementById('sim-card-' + qId);
+      const q = CESGRANRIO_QUESTIONS.find(item => item.id === qId);
+      if (cardEl && q) {
+        cardEl.outerHTML = renderSingleCesgranrioCard(q);
+      }
+    }
 
     function saveSimAnswers() {
       try {
@@ -6692,12 +6720,17 @@
       targetQuestions.forEach(q => {
         delete userSimAnswers[q.id];
         delete simPeekMap[q.id];
+        delete userSimEliminated[q.id];
       });
       saveSimAnswers();
+      saveSimEliminated();
       renderCesgranrioView();
     }
 
     function selectSimOption(qId, letter) {
+      if (userSimEliminated[qId] && userSimEliminated[qId][letter]) {
+        return; // Ignora clique acidental em alternativa excluída pela tesoura
+      }
       userSimAnswers[qId] = letter;
       saveSimAnswers();
       // If status filter is active, re-render list; otherwise update just the card and scoreboard for zero scroll jump
@@ -6716,7 +6749,9 @@
     function clearSingleSimAnswer(qId) {
       delete userSimAnswers[qId];
       delete simPeekMap[qId];
+      delete userSimEliminated[qId];
       saveSimAnswers();
+      saveSimEliminated();
       const cardEl = document.getElementById('sim-card-' + qId);
       const q = CESGRANRIO_QUESTIONS.find(item => item.id === qId);
       if (cardEl && q && simFilterStatus === 'ALL') {
@@ -6746,6 +6781,8 @@
 
     function renderSingleCesgranrioCard(q) {
       const userAns = userSimAnswers[q.id] || null;
+      const elimMap = userSimEliminated[q.id] || {};
+      const hasEliminatedAny = Object.keys(elimMap).length > 0;
       const isRevealed = !!userAns || simRevealAllAnswers || !!simPeekMap[q.id];
       const isCorrect = userAns && userAns === q.answer;
       const isWrong = userAns && userAns !== q.answer;
@@ -6762,29 +6799,59 @@
         const optText = escapeHtmlStr(q.options[letter]);
         const isUserPick = userAns === letter;
         const isOfficialAns = q.answer === letter;
+        const isEliminated = !!elimMap[letter];
 
         let btnStyle = 'bg-[var(--background)] border-[var(--card-border)] hover:border-[var(--primary)]';
         let letterBadgeStyle = 'bg-[var(--card)] border-[var(--border)] text-[var(--foreground)]';
+        let textStyle = '';
         let rightBadge = '';
+
+        if (isEliminated) {
+          btnStyle = 'bg-[var(--background)] border-[var(--card-border)] opacity-45 cursor-not-allowed';
+          letterBadgeStyle = 'bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)] line-through';
+          textStyle = 'line-through text-[var(--muted-foreground)]';
+          rightBadge = '<span class="ml-auto px-2 py-0.5 rounded text-[10px] font-mono border border-[var(--border)] text-[var(--muted-foreground)] shrink-0">✂️ EXCLUÍDA</span>';
+        }
 
         if (isRevealed) {
           if (isOfficialAns) {
             btnStyle = 'border-[var(--success)] bg-[var(--background)] font-semibold';
             letterBadgeStyle = 'bg-[var(--success)] text-white border-transparent';
+            textStyle = '';
             rightBadge = '<span class="ml-auto px-2 py-0.5 rounded text-[11px] font-bold bg-[var(--success)] text-white shrink-0">✓ GABARITO</span>';
           } else if (isUserPick && !isOfficialAns) {
             btnStyle = 'border-[var(--error)] bg-[var(--background)]';
             letterBadgeStyle = 'bg-[var(--error)] text-white border-transparent';
+            textStyle = '';
             rightBadge = '<span class="ml-auto px-2 py-0.5 rounded text-[11px] font-bold bg-[var(--error)] text-white shrink-0">❌ SUA ESCOLHA</span>';
           }
         }
 
+        const scissorBtnStyle = isEliminated
+          ? 'border-[var(--error)] bg-[var(--background)] text-[var(--error)] font-bold shadow-sm'
+          : 'border-[var(--card-border)] bg-[var(--background)] text-[var(--muted-foreground)] hover:border-[var(--error)] hover:text-[var(--error)]';
+
         return `
-          <button onclick="selectSimOption('${q.id}', '${letter}')" class="w-full text-left p-2.5 rounded-lg border ${btnStyle} transition flex items-start gap-2.5 text-xs">
-            <span class="w-6 h-6 rounded-md border ${letterBadgeStyle} flex items-center justify-center font-mono font-bold shrink-0 mt-0.5">${letter}</span>
-            <span class="leading-relaxed flex-1">${optText}</span>
-            ${rightBadge}
-          </button>
+          <div class="flex items-stretch gap-1.5">
+            <button
+              type="button"
+              onclick="toggleEliminateSimOption('${q.id}', '${letter}')"
+              title="${isEliminated ? 'Restaurar alternativa ' + letter : 'Excluir / riscar alternativa ' + letter}"
+              class="px-2.5 rounded-lg border ${scissorBtnStyle} transition flex items-center justify-center shrink-0 text-xs select-none"
+            >
+              ✂️
+            </button>
+            <button
+              type="button"
+              onclick="selectSimOption('${q.id}', '${letter}')"
+              title="${isEliminated ? 'Alternativa excluída — clique na tesoura ✂️ ao lado para restaurar' : 'Marcar alternativa ' + letter}"
+              class="w-full text-left p-2.5 rounded-lg border ${btnStyle} transition flex items-start gap-2.5 text-xs"
+            >
+              <span class="w-6 h-6 rounded-md border ${letterBadgeStyle} flex items-center justify-center font-mono font-bold shrink-0 mt-0.5">${letter}</span>
+              <span class="leading-relaxed flex-1 ${textStyle}">${optText}</span>
+              ${rightBadge}
+            </button>
+          </div>
         `;
       }).join('');
 
@@ -6817,15 +6884,16 @@
             </div>
             <div class="flex items-center gap-1.5">
               ${statusBadge}
-              ${userAns ? `
-                <button onclick="clearSingleSimAnswer('${q.id}')" class="px-2 py-0.5 rounded text-[11px] border border-[var(--border)] bg-[var(--background)] hover:opacity-80" title="Refazer esta questão">
+              ${(userAns || hasEliminatedAny) ? `
+                <button onclick="clearSingleSimAnswer('${q.id}')" class="px-2 py-0.5 rounded text-[11px] border border-[var(--border)] bg-[var(--background)] hover:opacity-80" title="Limpar resposta e alternativas excluídas">
                   ↺ Limpar
                 </button>
-              ` : `
+              ` : ''}
+              ${!userAns ? `
                 <button onclick="togglePeekSimAnswer('${q.id}')" class="px-2 py-0.5 rounded text-[11px] border border-[var(--border)] bg-[var(--background)] hover:opacity-80">
                   ${simPeekMap[q.id] ? '🙈 Ocultar Gabarito' : '👁️ Ver Gabarito'}
                 </button>
-              `}
+              ` : ''}
             </div>
           </div>
 
